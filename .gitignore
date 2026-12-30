@@ -1,0 +1,5 @@
+.worktrees/
+node_modules/
+.npm-cache/
+.playwright-mcp/
+*.log.md

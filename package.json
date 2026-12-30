@@ -1,0 +1,13 @@
+{
+  "name": "kanpan",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "spec:check": "openspec validate --all --strict --no-interactive",
+    "spec:archive": "openspec archive --yes"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "^2.5.0"
+  }
+}
