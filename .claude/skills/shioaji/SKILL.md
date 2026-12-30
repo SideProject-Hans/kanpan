@@ -73,7 +73,7 @@ api.subscribe(contract, quote_type=sj.QuoteType.Quote)
 ## Common pitfalls
 
 **Terminal screen**
-- Register callbacks before subscribing. Without a callback, the package may print quotes straight to stdout, which garbles the screen, and you also miss the first few quotes.
+- Register callbacks after `login()` and before subscribing. Only `set_event_callback` works before login; the quote and session-down callbacks raise `AuthError: Not authenticated`. Without a callback, the package may print quotes straight to stdout, which garbles the screen, and you also miss the first few quotes.
 - Loading the package creates `shioaji.log` in the current folder. To move it, set `SJ_LOG_PATH` **before** `import shioaji`.
 - Do no heavy computation, screen updates or further API calls inside a callback, or later quotes will back up. Put the data in the queue and return.
 
@@ -111,6 +111,27 @@ api.subscribe(contract, quote_type=sj.QuoteType.Quote)
 - A key for market watching needs only the "Market / Data" (行情／資料) permission. Do not tick "Trading" (交易), so that a leaked key cannot be used to place orders.
   Market watching does not need a CA certificate. The application steps are Step 1 to Step 3 in `PREPARE.md`.
 
+## What a key can access (tested 2026-12-30)
+
+Tested with Shioaji 1.8.1, one read-only call per feature, using a key with "Market / Data" (行情／資料), "Account" (帳務) and
+"Production Environment" (正式環境) ticked and "Trading" (交易) not ticked. The official documentation does not say which permission each call needs.
+
+| Feature | Simulation | Production |
+|---|---|---|
+| `contracts.get`, `contracts.info`, `usage`, `snapshots`, `ticks`, `kbars`, `scanners`, `daily_quotes`, `credit_enquires`, `short_stock_sources`, `punish`, `notice`, `index_components` | Works | Works |
+| Subscribing to `2330` (`Quote`, `Tick`, `BidAsk`, `KBar`), `IX0001` (`Quote`) and `TXFR1` (`Tick`, `BidAsk`) | Accepted (event 16) | Accepted (event 16) |
+| Live pushes for `TXFR1` in the night session | Received | Received |
+| `fetch_watchlists` | **403** | **403** |
+| `update_status` | 403 | 403 |
+| `account_balance`, `list_positions`, `list_profit_loss_summary`, `settlements` | 403 | Works |
+| `list_profit_loss` | Works | Works |
+
+- 403 is `ShioajiPermissionError: Token doesn't have permission`. The watchlist probably needs "Trading", but that is a guess; do not tick it just to find out.
+- The simulation environment is enough for market watching.
+- Event 18 arrives right after login. It is not documented; ignore it.
+- Not tested: a key with only "Market / Data", live stock pushes during market hours, US stocks, and anything that changes the account.
+  `trading_limits` was called outside its opening hours (trading days 08:30 to 15:00), so its result says nothing about permissions.
+
 ## Testing
 
 Automated tests must not log in or connect: the sandbox cannot reach SinoPac and has no keys. The package's quote classes cannot be constructed directly either
@@ -135,7 +156,7 @@ The files are long. Search the headings first and read only the sections you nee
 | Signals for price limits, sudden rises and drops, volume surges and simulated matches | `references/STREAMING_SIGNALS.md` |
 | Index components and industry contribution to the market index | `references/STREAMING_ENRICHED.md` |
 | Snapshots, historical trades, K bars, rankings, disposition and attention stocks | `references/MARKET_DATA.md` |
-| Watchlists stored in the SinoPac account | `references/WATCHLIST.md` |
+| Watchlists stored in the SinoPac account (403 in our test, see "What a key can access") | `references/WATCHLIST.md` |
 | HTTP endpoints | `references/HTTP_API.md` |
 | Error codes, connection and empty-data problems | `references/ERROR_CODES.md`, `references/TROUBLESHOOTING.md` |
 
