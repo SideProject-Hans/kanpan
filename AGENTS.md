@@ -8,4 +8,5 @@ Claude Code 與 Codex 都會讀這份檔案。
 - TDD：先有依規格寫好、而且會失敗的測試，才寫實作。
 - 只有 PM 可以 commit。push、開 PR、合併都需要使用者同意。
 - 回報測試結果時附上實際輸出；沒跑就說沒跑。
+- 不要讀取或輸出 `.env` 與憑證檔的內容，需要確認時只檢查檔案是否存在。
 - 工作碰到行情或永豐 Shioaji API 時，先讀 `.claude/skills/shioaji/SKILL.md`，並遵守裡面的使用限制。

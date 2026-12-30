@@ -1,3 +1,4 @@
 {
-  "env": { "OPENSPEC_TELEMETRY": "0" }
+  "env": { "OPENSPEC_TELEMETRY": "0" },
+  "permissions": { "deny": ["Read(//**/.env)", "Read(//**/*.pfx)"] }
 }

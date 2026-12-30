@@ -103,7 +103,7 @@ api.subscribe(contract, quote_type=sj.QuoteType.Quote)
 
 ## 金鑰
 
-- 只從環境變數或 `.env` 讀 `SJ_API_KEY`、`SJ_SEC_KEY`。不要寫進程式、測試、規格或紀錄，
+- 只從環境變數或 `.env` 讀 `SJ_API_KEY`、`SJ_SEC_KEY`。`.env` 放在 repo 根目錄，從 `.worktrees/` 執行時要往上層找。不要寫進程式、測試、規格或紀錄，
   也不要請使用者貼到對話裡。
 - 看盤的金鑰只需要勾「行情／資料」權限，不要勾「交易」，外洩時才不會被拿去下單。
   看盤不需要 CA 憑證。申請步驟在 `PREPARE.md` 的 Step 1 到 Step 3。

@@ -26,13 +26,13 @@
 - 修改現有行為用 `## MODIFIED Requirements`，貼上整段改完後的 Requirement；移除用 `## REMOVED Requirements`。
 - 每個 Requirement 都要有 `MUST` 或 `SHALL`，並涵蓋正常、錯誤與邊界情況。
 - Scenario 名稱會原樣當成測試名稱，所以不可重複，也要看得出預期結果。
-- 只有必須操作畫面才能驗收的 Scenario，名稱才用 `[UI]` 開頭，由 PM 用瀏覽器驗收。能自動測試的不要標 `[UI]`。
+- 只有需要真的行情或肉眼判斷的 Scenario，名稱才用 `[手動]` 開頭，由 PM 實際執行程式驗收。畫面內容、按鍵與版面可以用 Textual 的 `run_test()` 自動測試，不要標 `[手動]`。
 - 只寫行為，不寫實作細節。
 - 完全不改變規格時（重構，或讓程式符合現有規格的修正），不寫 spec，改建立 `.openspec.yaml`，內容是 `schema: spec-driven` 與 `skip_specs: true` 兩行。
 
 ## 2. `design.md`：怎麼做
 
-依序寫：目標、不做的事、公開介面（匯出的函式、路由、輸入與輸出，test 關只靠它和規格寫測試）、做法、會改的檔案、新增的套件與要連線的網域、驗收指令（Windows 與 macOS 都要能跑）、待確認。
+依序寫：目標、不做的事、公開介面（模組、類別與函式、按鍵、Textual 元件的 id、輸入與輸出，test 關只靠它和規格寫測試）、做法、會改的檔案、新增的套件與要連線的網域、驗收指令（Windows 與 macOS 都要能跑）、待確認。
 
 用到的套件與 API 先用 Context7 或官方文件查證版本與用法。
 
