@@ -1,5 +1,5 @@
-# test 與 code 關卡的沙箱：只能寫 worktree，只能連下列網域。
-# elevated 模式用另一個 Windows 帳號執行，讀不到裝在使用者 AppData 的 Python 與 node。
+# Sandbox for the test and code gates: writes only to the worktree, connects only to the domains below.
+# elevated mode runs as another Windows account, which cannot read Python and node installed in the user's AppData.
 [windows]
 sandbox = "mxc"
 

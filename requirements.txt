@@ -1,3 +1,3 @@
-# PyPI 每條版本線只保留最新兩版，所以不能鎖到最後一碼
+# PyPI keeps only the latest two releases of each version line, so do not pin the last number
 shioaji==1.8.*
 textual==8.2.8

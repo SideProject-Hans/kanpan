@@ -1,4 +1,4 @@
-// 執行：node --test .claude/skills/pm/relay.test.mjs
+// Run: node --test .claude/skills/pm/relay.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { changed, command, greenProblem, inScope, next, redProblem, scenariosIn, snapshot, verdictOf } from './relay.mjs';
 
-test('通過就往下一關，要求修改就退回並加一輪', () => {
+test('a pass moves to the next gate, requested changes go back and add a round', () => {
   assert.deepEqual(next('plan', 1, 'PLAN: READY'), ['plan-review', 1]);
   assert.deepEqual(next('plan-review', 1, 'VERDICT: CHANGES_REQUESTED'), ['plan', 2]);
   assert.deepEqual(next('test', 1, 'TEST: READY'), ['code', 1]);
@@ -16,12 +16,12 @@ test('通過就往下一關，要求修改就退回並加一輪', () => {
   assert.deepEqual(next('code-review', 1, 'VERDICT: TESTS_REQUESTED'), ['test', 2]);
 });
 
-test('自動檢查沒過就重做同一關', () => {
+test('a failed automated check redoes the same gate', () => {
   for (const gate of ['plan', 'test', 'code']) assert.deepEqual(next(gate, 1, 'CHECK: FAILED'), [gate, 2]);
   assert.equal(next('code', 3, 'CHECK: FAILED'), null);
 });
 
-test('需要人決定時停下來交給 PM', () => {
+test('stops and hands over to the PM when a person has to decide', () => {
   assert.equal(next('plan', 1, 'PLAN: NEEDS_INPUT'), null);
   assert.equal(next('plan-review', 1, 'VERDICT: APPROVED'), null);
   assert.equal(next('test', 1, 'TEST: BLOCKED'), null);
@@ -29,12 +29,12 @@ test('需要人決定時停下來交給 PM', () => {
   assert.equal(next('code-review', 1, 'VERDICT: APPROVED'), null);
   assert.equal(next('code-review', 1, 'VERDICT: BLOCKED'), null);
   assert.equal(next('plan-review', 3, 'VERDICT: CHANGES_REQUESTED'), null);
-  assert.equal(next('code', 1, '執行失敗 (exit 1)'), null);
+  assert.equal(next('code', 1, 'run failed (exit 1)'), null);
   assert.equal(next('code', 1, 'PLAN: READY'), null);
   assert.equal(next('code', 1, 'CHECK: OUT_OF_SCOPE'), null);
 });
 
-test('只認最後一行的結論', () => {
+test('only the verdict on the last line counts', () => {
   assert.equal(verdictOf('問題一\r\n\r\nVERDICT: APPROVED\r\n'), 'VERDICT: APPROVED');
   assert.equal(verdictOf('**PLAN: READY**'), 'PLAN: READY');
   assert.equal(verdictOf('TEST: READY'), 'TEST: READY');
@@ -44,16 +44,16 @@ test('只認最後一行的結論', () => {
   assert.equal(verdictOf(''), undefined);
 });
 
-test('每一關都有自己的提示詞，而且換掉了 slug', () => {
+test('every gate has its own prompt with the slug filled in', () => {
   for (const gate of ['plan', 'plan-review', 'test', 'code', 'code-review']) {
     const prompt = command(gate, 'demo').args.at(-1);
     assert.match(prompt, /openspec\/changes\/demo\//, gate);
     assert.doesNotMatch(prompt, /\{\{/, gate);
   }
-  assert.throws(() => command('nope', 'demo'), /沒有這一關/);
+  assert.throws(() => command('nope', 'demo'), /no such gate/);
 });
 
-test('每一關只能改自己負責的檔案', () => {
+test('every gate may change only its own files', () => {
   const allowed = {
     plan: ['openspec/changes/demo/design.md', 'openspec/changes/demo/specs/todo/spec.md'],
     'plan-review': [],
@@ -68,40 +68,40 @@ test('每一關只能改自己負責的檔案', () => {
   }
 });
 
-test('列出要自動測試的 Scenario，略過 [手動]', () => {
+test('lists the Scenarios to test automatically and skips [manual]', () => {
   assert.deepEqual(
-    scenariosIn('#### Scenario: 空白標題被拒絕\r\n- **WHEN** x\r\n#### Scenario: [手動] 收到真的報價\r\n#### Scenario:  改名 \n'),
+    scenariosIn('#### Scenario: 空白標題被拒絕\r\n- **WHEN** x\r\n#### Scenario: [manual] 收到真的報價\r\n#### Scenario:  改名 \n'),
     ['空白標題被拒絕', '改名'],
   );
 });
 
 const pytest = (result) => `collected 3 items\r\n\r\n===== ${result} in 0.12s =====\r\n`;
 
-test('紅燈：測試真的執行而且失敗才算數', () => {
+test('red: counts only when the tests really ran and failed', () => {
   assert.equal(redProblem(pytest('1 failed, 2 passed')), undefined);
   assert.equal(redProblem(pytest('1 error')), undefined);
   assert.equal(redProblem(pytest('2 errors')), undefined);
-  assert.match(redProblem(pytest('3 passed')), /通過/);
-  assert.match(redProblem(pytest('no tests ran')), /沒有跑起來/);
-  assert.match(redProblem('spawn codex ENOENT'), /沒有跑起來/);
+  assert.match(redProblem(pytest('3 passed')), /passed before implementation/);
+  assert.match(redProblem(pytest('no tests ran')), /did not run/);
+  assert.match(redProblem('spawn codex ENOENT'), /did not run/);
 });
 
-test('綠燈：全部通過，而且沒有略過任何測試', () => {
+test('green: everything passed and no test was skipped', () => {
   assert.equal(greenProblem(pytest('3 passed')), undefined);
   assert.equal(greenProblem(pytest('3 passed, 1 warning')), undefined);
   assert.equal(greenProblem('===== 3 passed in 75.32s (0:01:15) =====\n'), undefined);
   for (const bad of ['1 failed', '1 skipped', '1 xfailed', '1 xpassed', '1 deselected', '1 error']) {
     assert.match(greenProblem(pytest(`${bad}, 2 passed`)), new RegExp(bad.split(' ').reverse().join(' ')));
   }
-  assert.match(greenProblem(pytest('no tests ran')), /沒有跑起來/);
-  assert.match(greenProblem('spawn codex ENOENT'), /沒有跑起來/);
+  assert.match(greenProblem(pytest('no tests ran')), /did not run/);
+  assert.match(greenProblem('spawn codex ENOENT'), /did not run/);
 });
 
-test('測試自己印出假的總結時，以最後一行為準', () => {
+test('the last line wins when a test prints a fake summary', () => {
   assert.match(greenProblem(`=== 99 passed in 0.01s ===\n${pytest('1 failed')}`), /failed 1/);
 });
 
-test('快照找得出新增、修改、刪除的檔案，不動到 git index', (t) => {
+test('a snapshot finds added, changed and deleted files without touching the git index', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'relay-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
