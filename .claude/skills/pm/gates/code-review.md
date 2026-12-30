@@ -2,7 +2,7 @@
 
 對照 `openspec/changes/{{slug}}/` 的 `specs/` 與 `design.md`，找出：
 
-- 程式不符合規格的地方，包含沒有自動測試的 `[UI]` Scenario。
+- 程式不符合規格的地方，包含沒有自動測試的 `[手動]` Scenario。
 - 測試雖然通過，但斷言太弱，或沒有真的檢查 Scenario 的 THEN。
 - 為了通過測試而寫死的結果。
 - 規格沒有要求的行為、bug 與安全問題。

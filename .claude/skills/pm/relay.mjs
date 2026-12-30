@@ -14,6 +14,8 @@ const CHECK_MINUTES = 10;
 const SKILL = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(SKILL, '../../..');
 const OPENSPEC = 'node_modules/@fission-ai/openspec/bin/openspec.js';
+const PYTHON = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
+const TEST_FILE = /(^|[\\/])test_[^\\/]*\.py$/;
 
 // 對話不留存，否則 Orca 可能用略過權限的方式把它重新打開
 // 指令工具在 macOS 叫 Bash、在 Windows 叫 PowerShell，所以 tools 兩個都列
@@ -31,7 +33,7 @@ const codexArgs = (model, prompt, access = ['-s', 'workspace-write']) => [
 export function command(gate, slug) {
   const file = join(SKILL, 'gates', `${gate}.md`);
   if (!existsSync(file)) throw new Error(`沒有這一關：${gate}`);
-  const prompt = readFileSync(file, 'utf8').replaceAll('{{slug}}', slug);
+  const prompt = readFileSync(file, 'utf8').replaceAll('{{slug}}', slug).replaceAll('{{python}}', PYTHON);
   const cwd = join(ROOT, '.worktrees', slug);
   return {
     plan: { cmd: 'claude', cwd, args: claudeArgs(
@@ -68,9 +70,9 @@ export function next(gate, round, verdict) {
 export function inScope(gate, slug, file) {
   const change = `openspec/changes/${slug}/`;
   if (gate === 'plan') return file.startsWith(change) && file !== `${change}proposal.md`;
-  if (gate === 'test') return file.startsWith('test/');
+  if (gate === 'test') return file.startsWith('tests/');
   // code 不能改測試、規格，以及約束 agent 自己的設定
-  if (gate === 'code') return !/^((test|openspec|\.claude|\.codex|\.agents)\/|(AGENTS\.md|CLAUDE\.md|\.mcp\.json)$)/.test(file);
+  if (gate === 'code') return !/^((tests|openspec|\.claude|\.codex|\.agents)\/|(AGENTS\.md|CLAUDE\.md|\.mcp\.json)$)/.test(file);
   return false;
 }
 
@@ -91,20 +93,26 @@ export const changed = (cwd, from, to) =>
   git(cwd, ['diff', '--name-only', '--no-renames', '-z', from, to]).split('\0').filter(Boolean);
 
 export const scenariosIn = (spec) =>
-  [...spec.matchAll(/^#### Scenario:[ \t]*(.+?)\s*$/gm)].map((m) => m[1]).filter((name) => !name.startsWith('[UI]'));
+  [...spec.matchAll(/^#### Scenario:[ \t]*(.+?)\s*$/gm)].map((m) => m[1]).filter((name) => !name.startsWith('[手動]'));
 
-// 測試自己印的字也會變成「# 」開頭，所以取最後一個，那才是總結
-const count = (tap, name) => Number([...tap.matchAll(new RegExp(`^# ${name} (\\d+)`, 'gm'))].at(-1)?.[1] ?? 0);
-
-export function redProblem(tap) {
-  if (!count(tap, 'tests')) return '測試沒有跑起來';
-  return count(tap, 'fail') ? undefined : '還沒實作就通過，沒有測到新行為';
+// pytest 的總結，例如「=== 1 failed, 2 passed in 0.12s ===」。測試自己也可能印出類似的字，所以取最後一個
+function summary(output) {
+  const line = [...output.matchAll(/^=+ (.+) in [\d.]+s\b/gm)].at(-1)?.[1] ?? '';
+  return Object.fromEntries([...line.matchAll(/(\d+) (\w+)/g)].map(([, n, name]) => [name.replace(/^errors$/, 'error'), Number(n)]));
 }
 
-export function greenProblem(tap) {
-  if (!count(tap, 'tests')) return '測試沒有跑起來';
-  const bad = ['fail', 'cancelled', 'skipped', 'todo'].filter((n) => count(tap, n)).map((n) => `${n} ${count(tap, n)}`);
-  return bad.length ? `測試沒有全部通過：${bad.join('、')}` : undefined;
+export function redProblem(output) {
+  const { failed, error, passed } = summary(output);
+  // 要測的模組還不存在時，pytest 記成 error 而不是 failed
+  if (failed || error) return undefined;
+  return passed ? '還沒實作就通過，沒有測到新行為' : '測試沒有跑起來';
+}
+
+export function greenProblem(output) {
+  const { passed, warning, warnings, ...bad } = summary(output);
+  const problems = Object.entries(bad).map(([name, n]) => `${name} ${n}`);
+  if (problems.length) return `測試沒有全部通過：${problems.join('、')}`;
+  return passed ? undefined : '測試沒有跑起來';
 }
 
 const attempt = (cmd, args, cwd) =>
@@ -113,12 +121,12 @@ const attempt = (cmd, args, cwd) =>
     (e) => ({ ok: false, output: `${e.stdout ?? ''}${e.stderr ?? ''}` || e.message }),
   );
 
-// 測試是 agent 寫的，還沒經過審查，所以放在 Codex 沙箱內執行
+// 測試是 agent 寫的，還沒經過審查，所以放在 Codex 沙箱內執行。沙箱只接受絕對路徑的執行檔
 const runTests = (cwd, files) =>
-  attempt('codex', ['sandbox', '-P', ':workspace', '--', 'node', '--test', '--test-reporter=tap', files], cwd);
+  attempt('codex', ['sandbox', '-P', ':workspace', '--', join(cwd, PYTHON), '-m', 'pytest', '--color=no', '-p', 'no:cacheprovider', files], cwd);
 
-const filesIn = (dir, suffix) =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(suffix)).map((f) => join(dir, f)) : [];
+const filesIn = (dir, pattern) =>
+  existsSync(dir) ? readdirSync(dir, { recursive: true }).filter((f) => pattern.test(f)).map((f) => join(dir, f)) : [];
 
 const quote = (output) => `\`\`\`text\n${output.trim().split('\n').slice(-80).join('\n')}\n\`\`\``;
 
@@ -130,16 +138,16 @@ export async function check(gate, slug, cwd) {
     return { ok, report: quote(output) };
   }
   if (gate === 'code') {
-    const { ok, output } = await runTests(cwd, 'test/**/*.test.js');
+    const { ok, output } = await runTests(cwd, 'tests');
     const problem = greenProblem(output) ?? (ok ? undefined : '測試的結束代碼不是 0');
     return { ok: !problem, report: `${problem ?? '綠燈：測試全部通過'}\n\n${quote(output)}` };
   }
 
   const change = join(cwd, 'openspec', 'changes', slug);
-  const names = filesIn(join(change, 'specs'), '.md').flatMap((f) => scenariosIn(readFileSync(f, 'utf8')));
-  const source = filesIn(join(cwd, 'test'), '.test.js').map((f) => readFileSync(f, 'utf8')).join('\n');
+  const names = filesIn(join(change, 'specs'), /\.md$/).flatMap((f) => scenariosIn(readFileSync(f, 'utf8')));
+  const source = filesIn(join(cwd, 'tests'), TEST_FILE).map((f) => readFileSync(f, 'utf8')).join('\n');
   const problems = names.filter((name) => !source.includes(name)).map((name) => `沒有對應的測試：${name}`);
-  const files = changed(cwd, 'HEAD', snapshot(cwd)).filter((f) => /^test\/.*\.test\.js$/.test(f) && existsSync(join(cwd, f)));
+  const files = changed(cwd, 'HEAD', snapshot(cwd)).filter((f) => f.startsWith('tests/') && TEST_FILE.test(f) && existsSync(join(cwd, f)));
   if (names.length && !files.length) problems.push('沒有新增或修改測試');
 
   // code 關跑過之後，補的測試可能一寫就通過，只記錄結果
@@ -147,7 +155,7 @@ export async function check(gate, slug, cwd) {
   const implemented = existsSync(log) && /^## code-r/m.test(readFileSync(log, 'utf8'));
   const results = [];
   for (const file of files) {
-    const syntax = await attempt(process.execPath, ['--check', file], cwd);
+    const syntax = await attempt(join(cwd, PYTHON), ['-m', 'py_compile', file], cwd);
     const { output } = syntax.ok ? await runTests(cwd, file) : syntax;
     const problem = syntax.ok ? redProblem(output) : '語法錯誤';
     if (problem && !(implemented && syntax.ok)) problems.push(`${file}：${problem}`);
@@ -218,10 +226,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // slug 會進到終端機指令，只收安全字元
   if (!/^[a-z0-9-]+$/.test(slug ?? '') || !/^[1-9]\d*$/.test(round)) throw new Error('用法：relay.mjs <關卡> <slug> [輪次]');
   command(gate, slug); // 關卡名稱打錯時在這裡就報錯
-  for (const [file, todo] of [[`openspec/changes/${slug}/proposal.md`, '先寫需求'], [OPENSPEC, '先在 worktree 執行 npm ci']]) {
+  for (const [file, todo] of [[`openspec/changes/${slug}/proposal.md`, '先寫需求'], [OPENSPEC, '先在 worktree 執行 npm ci'],
+    [PYTHON, '先在 worktree 建立 .venv 並安裝套件']]) {
     if (!existsSync(join(ROOT, '.worktrees', slug, file))) throw new Error(`沒有 .worktrees/${slug}/${file}，${todo}`);
   }
   process.env.OPENSPEC_TELEMETRY = '0';
+  process.env.PYTHONIOENCODING = 'utf-8'; // 否則 Windows 上 pytest 的中文輸出會變成亂碼
   if (pm) {
     await relay(gate, slug, Number(round), pm).catch((e) => {
       mail(pm, `${slug} ${gate}-r${round}: relay 出錯`, e.message);

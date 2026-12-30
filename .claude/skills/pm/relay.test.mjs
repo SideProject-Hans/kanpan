@@ -57,8 +57,8 @@ test('每一關只能改自己負責的檔案', () => {
   const allowed = {
     plan: ['openspec/changes/demo/design.md', 'openspec/changes/demo/specs/todo/spec.md'],
     'plan-review': [],
-    test: ['test/app.test.js'],
-    code: ['src/app.js', 'package.json', 'package-lock.json', '.gitignore', 'README.md'],
+    test: ['tests/test_app.py', 'tests/conftest.py'],
+    code: ['kanpan/app.py', 'requirements.txt', 'pyproject.toml', '.gitignore', 'README.md'],
     'code-review': [],
   };
   const files = [...Object.values(allowed).flat(), 'openspec/changes/demo/proposal.md', 'openspec/changes/other/design.md',
@@ -68,29 +68,37 @@ test('每一關只能改自己負責的檔案', () => {
   }
 });
 
-test('列出要自動測試的 Scenario，略過 [UI]', () => {
+test('列出要自動測試的 Scenario，略過 [手動]', () => {
   assert.deepEqual(
-    scenariosIn('#### Scenario: 空白標題被拒絕\r\n- **WHEN** x\r\n#### Scenario: [UI] 拖曳卡片\r\n#### Scenario:  改名 \n'),
+    scenariosIn('#### Scenario: 空白標題被拒絕\r\n- **WHEN** x\r\n#### Scenario: [手動] 收到真的報價\r\n#### Scenario:  改名 \n'),
     ['空白標題被拒絕', '改名'],
   );
 });
 
-const tap = ({ tests = 2, fail = 0, skipped = 0, todo = 0 }) =>
-  `# tests ${tests}\n# suites 0\n# pass ${tests - fail}\n# fail ${fail}\n# cancelled 0\n# skipped ${skipped}\n# todo ${todo}\n`;
+const pytest = (result) => `collected 3 items\r\n\r\n===== ${result} in 0.12s =====\r\n`;
 
 test('紅燈：測試真的執行而且失敗才算數', () => {
-  assert.equal(redProblem(tap({ fail: 1 })), undefined);
-  assert.match(redProblem(tap({ fail: 0 })), /通過/);
+  assert.equal(redProblem(pytest('1 failed, 2 passed')), undefined);
+  assert.equal(redProblem(pytest('1 error')), undefined);
+  assert.equal(redProblem(pytest('2 errors')), undefined);
+  assert.match(redProblem(pytest('3 passed')), /通過/);
+  assert.match(redProblem(pytest('no tests ran')), /沒有跑起來/);
   assert.match(redProblem('spawn codex ENOENT'), /沒有跑起來/);
 });
 
 test('綠燈：全部通過，而且沒有略過任何測試', () => {
-  assert.equal(greenProblem(tap({})), undefined);
-  assert.match(greenProblem(tap({ fail: 1 })), /fail 1/);
-  assert.match(greenProblem(tap({ skipped: 1 })), /skipped 1/);
-  assert.match(greenProblem(tap({ todo: 1 })), /todo 1/);
-  assert.match(greenProblem(tap({ tests: 0 })), /沒有跑起來/);
+  assert.equal(greenProblem(pytest('3 passed')), undefined);
+  assert.equal(greenProblem(pytest('3 passed, 1 warning')), undefined);
+  assert.equal(greenProblem('===== 3 passed in 75.32s (0:01:15) =====\n'), undefined);
+  for (const bad of ['1 failed', '1 skipped', '1 xfailed', '1 xpassed', '1 deselected', '1 error']) {
+    assert.match(greenProblem(pytest(`${bad}, 2 passed`)), new RegExp(bad.split(' ').reverse().join(' ')));
+  }
+  assert.match(greenProblem(pytest('no tests ran')), /沒有跑起來/);
   assert.match(greenProblem('spawn codex ENOENT'), /沒有跑起來/);
+});
+
+test('測試自己印出假的總結時，以最後一行為準', () => {
+  assert.match(greenProblem(`=== 99 passed in 0.01s ===\n${pytest('1 failed')}`), /failed 1/);
 });
 
 test('快照找得出新增、修改、刪除的檔案，不動到 git index', (t) => {

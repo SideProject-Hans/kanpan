@@ -12,14 +12,16 @@ description: 讓目前視窗擔任 PM，以 SDD 與 TDD 啟動 plan-creator、pl
 
 | 關卡 | CLI、模型 | 職責 | 工具 | 只能改 | 自動檢查 |
 |---|---|---|---|---|---|
-| PM（本視窗） | claude，目前的模型 | 釐清需求、啟動、驗收、commit | 全部；畫面用 Playwright | `proposal.md` | `npm run spec:check`、`npm test` |
+| PM（本視窗） | claude，目前的模型 | 釐清需求、啟動、驗收、commit | 全部；畫面用 Orca 分頁 | `proposal.md` | `npm run spec:check`、`pytest` |
 | `plan` | claude，claude-opus-5-6 high | 寫規格與設計 | 讀檔、唯讀 git、網路搜尋、Context7、`spec:check` | `openspec/changes/<slug>/` | OpenSpec 規格格式 |
 | `plan-review` | codex，gpt-6.3-astra | 挑戰規格與設計 | 唯讀沙箱內的 shell、網路搜尋、Context7 | 無 | 沒有改檔 |
-| `test` | codex，gpt-6.2-sol | 依規格寫測試 | 沙箱內的 shell、Context7 | `test/` | 每個 Scenario 都有測試，而且測試失敗（紅燈） |
-| `code` | codex，gpt-6.3-astra | 實作到測試通過 | 沙箱內的 shell 與 npm、Context7 | 測試、規格、agent 設定以外的檔案 | 測試全部通過，沒有略過（綠燈） |
+| `test` | codex，gpt-6.2-sol | 依規格寫測試 | 沙箱內的 shell、Context7 | `tests/` | 每個 Scenario 都有測試，而且測試失敗（紅燈） |
+| `code` | codex，gpt-6.3-astra | 實作到測試通過 | 沙箱內的 shell 與 pip、Context7 | 測試、規格、agent 設定以外的檔案 | 測試全部通過，沒有略過（綠燈） |
 | `code-review` | claude，sonnet | 對照規格審查 diff 與測試 | 讀檔、唯讀 git、Context7 | 無 | 沒有改檔 |
 
-各關的做法在 `gates/<關卡>.md`，模型、權限與自動檢查在 `relay.mjs`。Claude 各關的 MCP 在 `mcp.json`，Codex 的沙箱與 MCP 在 `.codex/config.toml`，PM 的 Playwright 在 `.mcp.json`。Windows 與 macOS 用同一套，需要 Node.js 24。
+各關的做法在 `gates/<關卡>.md`，模型、權限與自動檢查在 `relay.mjs`。Claude 各關的 MCP 在 `mcp.json`，Codex 的沙箱與 MCP 在 `.codex/config.toml`。Windows 與 macOS 用同一套，需要 Python 3.14 與 Node.js 24（只給接力腳本和 OpenSpec 用）。
+
+下文的 `<python>` 在 Windows 是 `.venv/Scripts/python.exe`，在 macOS 是 `.venv/bin/python`，路徑以 worktree 為準。
 
 ## 接力
 
@@ -47,7 +49,13 @@ plan ⇄ plan-review → PM（使用者同意規格）→ test → code ⇄ code
 git worktree add .worktrees/<slug> -b feat/<slug>
 ```
 
-在 worktree 執行 `npm ci`，再建立 `openspec/changes/<slug>/proposal.md`。之後你也只改這個檔案：
+在 worktree 依序執行下列指令（macOS 第二行用 `python3`），再建立 `openspec/changes/<slug>/proposal.md`。之後你也只改這個檔案：
+
+```
+npm ci
+python -m venv .venv
+<python> -m pip install -r requirements-dev.txt
+```
 
 ```markdown
 ## Why
@@ -87,10 +95,18 @@ node .claude/skills/pm/relay.mjs plan <slug>
 
 ## 4. 驗收與收尾
 
-1. 在 worktree 親自執行 `npm run spec:check`、`npm test` 與 `design.md` 的驗收指令。
-2. 規格有 `[UI]` 的 Scenario 時，啟動程式並用 Playwright 逐項操作，記下每一項的結果。
-3. 有失敗就把輸出加到 `relay.log.md` 最後，標題寫 `## PM：驗收失敗`，再用下一個輪次重跑：可以自動測試的錯誤從 `test` 開始，先補會失敗的測試；只有畫面的問題從 `code` 開始；規格有誤從 `plan` 開始。
-4. 向使用者回報做了什麼、測試的實際輸出、`[UI]` 逐項結果、各關結論、未解決事項，請使用者看 diff。
+1. 在 worktree 親自執行 `npm run spec:check`、`<python> -m pytest` 與 `design.md` 的驗收指令。
+2. 規格有 `[手動]` 的 Scenario 時，在 Orca 分頁啟動程式，逐項操作並記下結果，做完關閉分頁：
+
+   ```
+   orca terminal create --worktree "path:<worktree 的絕對路徑>" --title kanpan --command "<python> -m kanpan" --json
+   orca terminal read --terminal <handle> --screen
+   orca terminal send --terminal <handle> --text <按鍵>
+   ```
+
+   需要真的行情時，金鑰在 repo 根目錄的 `.env`，由程式自己讀取。你不要打開它，也不要讓金鑰出現在指令、畫面或紀錄裡。台股盤中（平日 09:00 到 13:30）才有即時報價，其他時間要說明哪些項目還沒驗收。
+3. 有失敗就把輸出加到 `relay.log.md` 最後，標題寫 `## PM：驗收失敗`，再用下一個輪次重跑：可以自動測試的錯誤從 `test` 開始，先補會失敗的測試；只有 `[手動]` 項目的問題從 `code` 開始；規格有誤從 `plan` 開始。
+4. 向使用者回報做了什麼、測試的實際輸出、`[手動]` 逐項結果、各關結論、未解決事項，請使用者看 diff。
 5. **使用者同意後**，在 worktree 執行 `npm run spec:archive <slug>` 把規格併回 `openspec/specs/`，再跑一次 `npm run spec:check`，然後 commit。push、開 PR、合併各自都要使用者同意。
 6. 只關閉這次接力開的分頁，handle 記在 `relay.log.md` 每一段的「分頁」：`orca terminal close --terminal <handle> --tab`
 
