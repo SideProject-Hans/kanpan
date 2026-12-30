@@ -3,3 +3,6 @@ node_modules/
 .npm-cache/
 .playwright-mcp/
 *.log.md
+*.log
+.env
+*.pfx
