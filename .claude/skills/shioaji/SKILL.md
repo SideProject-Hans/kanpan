@@ -1,47 +1,50 @@
 ---
 name: shioaji
 description: >-
-  永豐金 Shioaji API 的看盤開發指南：登入、商品檔、即時報價訂閱、五檔、K 棒、快照、
-  排行、漲跌停與爆量訊號、自選股，以及使用限制與測試方式。只要 kanpan 的工作碰到
-  行情資料就先讀這份，包括規劃、寫測試、實作、審查與除錯，即使需求只說「報價」、
-  「看盤」、「K 線」、「大盤」、「自選股」、「漲跌幅」或某個股票代碼，沒有提到
-  Shioaji 或永豐。不含下單與帳務。
+  Guide to building market-watching features on SinoPac's Shioaji API: login, contracts,
+  live quote subscriptions, five-level order book, K bars, snapshots, rankings, price-limit
+  and volume-surge signals, watchlists, plus usage limits and how to test. Read this first
+  whenever kanpan work touches market data, including planning, writing tests, implementing,
+  reviewing and debugging, even if the request only says "quotes" (報價), "market watching"
+  (看盤), "K bars" (K 線), "the market index" (大盤), "watchlist" (自選股), "price change"
+  (漲跌幅) or a stock code, without mentioning Shioaji or SinoPac (永豐). Does not cover
+  orders or accounting.
 ---
 
-# Shioaji 看盤指南
+# Shioaji market-watching guide
 
-依據 Shioaji 1.8.1（2026-12-10）。`references/` 是官方文件原文，本檔是 kanpan 要遵守的重點。
-兩者衝突時以本檔為準：本檔另外對照過官方限制頁與實際安裝的套件。
+Based on Shioaji 1.8.1 (2026-12-10). `references/` is the official documentation verbatim; this file holds the points kanpan must follow.
+Where the two conflict, this file wins: it has also been checked against the official limits page and the package as installed.
 
-範圍是台股看盤，**不下單、不查帳務**，所以沒有收錄那些文件，`references/` 內指向
-`ORDERS.md` 等檔案的連結會失效，需要時到官方 repo 看：
+The scope is watching the Taiwan stock market, with **no orders and no account queries**, so those documents are not included. Links in `references/`
+to files such as `ORDERS.md` are therefore broken; when you need them, see the official repo:
 <https://github.com/Sinotrade/Shioaji/tree/main/plugins/shioaji/skills/shioaji/references>
 
-## 不能違反的限制
+## Limits you must not break
 
-違反的後果是停用 IP 與帳號，不只是程式出錯。來源：<https://sinotrade.github.io/zh/tutor/limit/>
+Breaking them gets the IP and account suspended, not just a program error. Source: <https://sinotrade.github.io/zh/tutor/limit/>
 
-- **即時報價只能用訂閱，盤中不可輪詢 `snapshots`、`ticks`、`kbars`。** 訂閱推播不計流量；
-  輪詢會被停權。`snapshots` 只在啟動或重連時取一次，用來填滿初始畫面。
-- **訂閱上限 200 個。** 同一檔訂兩種報價，保守算成兩個。只訂閱畫面需要的商品，離開畫面就取消。
-- **查詢合計每 10 秒 50 次**（`snapshots`、`ticks`、`kbars`、`credit_enquires`、
-  `short_stock_sources`）。盤中另限 `ticks` 10 次、`kbars` 270 次，歷史資料要快取。
-- **每人最多 5 條連線、每天登入 1000 次。** 一個行程只登入一次。
-- **每日流量 500MB 起**，開盤日 08:00 重置。用完時查詢回傳**空資料而不是錯誤**，
-  所以看到空結果先查 `api.usage().remaining_bytes`，不要直接重試。
-- 收到 503「操作異常，請1分鐘後再重新登入」時，停止所有請求至少一分鐘。反覆登入會延長停用。
+- **Get live quotes only by subscription; never poll `snapshots`, `ticks` or `kbars` during market hours.** Subscription pushes do not count toward traffic;
+  polling gets you suspended. Call `snapshots` only once, at startup or on reconnect, to fill the initial screen.
+- **At most 200 subscriptions.** Two quote types for the same contract count, conservatively, as two. Subscribe only to the contracts the screen needs, and unsubscribe when leaving the screen.
+- **50 queries per 10 seconds in total** (`snapshots`, `ticks`, `kbars`, `credit_enquires`,
+  `short_stock_sources`). During market hours there are also limits of 10 for `ticks` and 270 for `kbars`, so cache historical data.
+- **At most 5 connections per person and 1000 logins per day.** Log in only once per process.
+- **Daily traffic starts at 500MB**, and resets at 08:00 on trading days. When it runs out, queries return **empty data instead of an error**,
+  so when you see an empty result, check `api.usage().remaining_bytes` first; do not just retry.
+- On a 503 「操作異常，請1分鐘後再重新登入」 ("Abnormal operation, please log in again after 1 minute"), stop all requests for at least one minute. Logging in repeatedly extends the suspension.
 
-## 存取方式
+## Access methods
 
-| 方式 | 適合 | 代價 |
+| Method | Good for | Cost |
 |---|---|---|
-| Python：`import shioaji` | 直接收回調，不需要另外的服務 | 專案要用 Python |
-| HTTP 與 SSE：`shioaji server start`，在 `localhost:8080` | 其他語言 | 要另外管理一個常駐程式，看 `HTTP_API.md` |
+| Python: `import shioaji` | Receiving callbacks directly, with no separate service | The project must use Python |
+| HTTP and SSE: `shioaji server start`, on `localhost:8080` | Other languages | A separate long-running program to manage; see `HTTP_API.md` |
 
-兩者的欄位名稱與型別不同，不可互相推測。例如時間在 Python 查詢結果是 `ts`、HTTP 是 `datetime`；
-SSE 的價格是**字串**，REST 的價格是數字。
+Field names and types differ between the two, so do not infer one from the other. For example, time is `ts` in Python query results and `datetime` over HTTP;
+prices are **strings** in SSE and numbers in REST.
 
-## 最小範例（Python）
+## Minimal example (Python)
 
 ```python
 import os
@@ -51,93 +54,93 @@ import shioaji as sj
 
 updates = queue.SimpleQueue()
 
-api = sj.Shioaji()  # 預設是模擬環境，行情功能完整
+api = sj.Shioaji()  # defaults to the simulation environment, with full market data
 api.login(os.environ["SJ_API_KEY"], os.environ["SJ_SEC_KEY"], subscribe_trade=False)
 
 
 @api.on_quote_stk_v1()
 def on_quote(quote):
-    updates.put(quote)  # 只放進佇列，畫面由主迴圈更新
+    updates.put(quote)  # only enqueue; the main loop updates the screen
 
 
 contract = api.contracts.get("2330")
 if contract is None:
-    raise LookupError("找不到商品 2330")
-info = api.contracts.info(contract)  # 名稱、參考價、漲跌停價
+    raise LookupError("contract 2330 not found")
+info = api.contracts.info(contract)  # name, reference price, limit-up and limit-down prices
 api.subscribe(contract, quote_type=sj.QuoteType.Quote)
 ```
 
-## 容易出錯的地方
+## Common pitfalls
 
-**終端機畫面**
-- 先註冊回調再訂閱。沒有回調時，套件可能把報價直接印到 stdout，會弄亂畫面，也會漏掉最早的幾筆。
-- 載入套件後會在目前資料夾產生 `shioaji.log`。要換位置，得在 `import shioaji` **之前**設定 `SJ_LOG_PATH`。
-- 回調裡不要做重運算、畫面更新或再呼叫 API，否則後面的報價會塞住。放進佇列就返回。
+**Terminal screen**
+- Register callbacks before subscribing. Without a callback, the package may print quotes straight to stdout, which garbles the screen, and you also miss the first few quotes.
+- Loading the package creates `shioaji.log` in the current folder. To move it, set `SJ_LOG_PATH` **before** `import shioaji`.
+- Do no heavy computation, screen updates or further API calls inside a callback, or later quotes will back up. Put the data in the queue and return.
 
-**報價**
-- `QuoteType.Quote` 一次包含成交與五檔，只要一個訂閱；`Tick` 只有成交，`BidAsk` 只有五檔。
-  股票、期權、指數的回調不同：`on_quote_stk_v1`、`on_quote_fop_v1`、`on_quote_idx_v1`。
-- `simtrade` 為真是**試撮**，不是真的成交，不可當成最新價或累計成交量；`suspend` 為真是暫停交易。
-  這兩個欄位實際存在，但 `STREAMING.md` 的欄位表沒有列。
-- 盤中零股是另一條資料流（訂閱時傳 `intraday_odd=True`），不要和整股混在一起。只有 `Tick` 與 `BidAsk` 的資料
-  帶 `intraday_odd` 欄位，`Quote` 沒有、無法分辨，所以零股要用前兩者訂閱。
-- 價格是 `Decimal`。比較漲跌停時直接用 `Decimal`，不要先轉 `float`。
-- `tick_type`：1 是外盤，2 是內盤，0 是無法判定。
+**Quotes**
+- `QuoteType.Quote` includes both trades and the five-level order book in a single subscription; `Tick` has only trades, and `BidAsk` has only the order book.
+  Stocks, futures and options, and indices use different callbacks: `on_quote_stk_v1`, `on_quote_fop_v1`, `on_quote_idx_v1`.
+- When `simtrade` is true, the data is a **simulated match** (試撮), not a real trade; do not use it as the latest price or cumulative volume. When `suspend` is true, trading is suspended.
+  Both fields really exist, but the field tables in `STREAMING.md` do not list them.
+- Intraday odd lots are a separate stream (pass `intraday_odd=True` when subscribing); do not mix them with round lots. Only `Tick` and `BidAsk` data
+  carry the `intraday_odd` field. `Quote` does not, so it cannot be told apart; subscribe to odd lots with the first two.
+- Prices are `Decimal`. Compare against limit-up and limit-down prices directly in `Decimal`; do not convert to `float` first.
+- `tick_type`: 1 is a trade at the ask (外盤), 2 is a trade at the bid (內盤), 0 is undetermined.
 
-**時間**
-- 台股的 `ts` 與 `datetime` 已經是台灣時間，**不要加 8 小時**，也不要當成 UTC 再轉換。
+**Time**
+- For Taiwan stocks, `ts` and `datetime` are already Taiwan time. **Do not add 8 hours**, and do not treat them as UTC and convert again.
 
-**商品**
-- 用 `api.contracts`，不要用舊的 `api.Contracts`。
-- 加權指數是 `IX0001`，櫃買指數是 `IX0043`；舊代碼 `001` 已失效。
-- `TXFR1` 是台指期近月的連續代碼，`target_code` 是目前對應的月份；用 HTTP 訂閱時必須帶上它。
+**Contracts**
+- Use `api.contracts`, not the old `api.Contracts`.
+- The TAIEX is `IX0001` and the TPEx index is `IX0043`; the old code `001` no longer works.
+- `TXFR1` is the continuous code for the near-month TAIEX futures contract, and `target_code` is the month it currently maps to; you must include it when subscribing over HTTP.
 
-**K 棒與排行**
-- 只有 1 分 K，其他週期要自己合成。`kbars` 單次最多 30 天。
-- 即時 1 分 K 用 `QuoteType.KBar`，只支援股票，每分鐘收線才推送；當下這根要用成交自己累計。
-- `scanners` 預設 `ascending=True`，漲幅排行要明確傳 `ascending=False`。
+**K bars and rankings**
+- Only 1-minute K bars exist; build other periods yourself. A single `kbars` call covers at most 30 days.
+- For live 1-minute K bars, use `QuoteType.KBar`. It supports only stocks and pushes only when each minute closes; accumulate the current bar from trades yourself.
+- `scanners` defaults to `ascending=True`; for a top-gainers ranking, pass `ascending=False` explicitly.
 
-**斷線**
-- 用 `on_session_down` 與 `on_event` 掌握連線狀態（事件 12 是重連中，13 是已重連），並顯示在畫面上，
-  讓使用者知道報價停了。官方文件要求重連後重新訂閱，並重取一次快照補上空缺。
+**Disconnects**
+- Track the connection state with `on_session_down` and `on_event` (event 12 is reconnecting, 13 is reconnected), and show it on screen
+  so the user knows that quotes have stopped. The official documentation requires subscribing again after a reconnect and taking one more snapshot to fill the gap.
 
-## 金鑰
+## Keys
 
-- 只從環境變數或 `.env` 讀 `SJ_API_KEY`、`SJ_SEC_KEY`。`.env` 放在 repo 根目錄，從 `.worktrees/` 執行時要往上層找。不要寫進程式、測試、規格或紀錄，
-  也不要請使用者貼到對話裡。
-- 看盤的金鑰只需要勾「行情／資料」權限，不要勾「交易」，外洩時才不會被拿去下單。
-  看盤不需要 CA 憑證。申請步驟在 `PREPARE.md` 的 Step 1 到 Step 3。
+- Read `SJ_API_KEY` and `SJ_SEC_KEY` only from environment variables or `.env`. `.env` is at the repo root, so when running from `.worktrees/`, look for it in the parent folders. Do not write the keys into code, tests, specs or logs,
+  and do not ask the user to paste them into the conversation.
+- A key for market watching needs only the "Market / Data" (行情／資料) permission. Do not tick "Trading" (交易), so that a leaked key cannot be used to place orders.
+  Market watching does not need a CA certificate. The application steps are Step 1 to Step 3 in `PREPARE.md`.
 
-## 測試
+## Testing
 
-自動測試不可登入或連線：沙箱連不到永豐，也沒有金鑰。套件的報價類別也不能自行建立
-（`TickSTKv1()` 會丟出 `TypeError`）。所以：
+Automated tests must not log in or connect: the sandbox cannot reach SinoPac and has no keys. The package's quote classes cannot be constructed directly either
+(`TickSTKv1()` raises `TypeError`). So:
 
-- 把 Shioaji 集中在一個轉接模組，收到報價就轉成 kanpan 自己的資料結構，其他程式都不 import `shioaji`。
-- 規格與測試針對轉換後的資料與畫面狀態，用固定的假報價驗證，至少涵蓋試撮、暫停交易、漲跌停、
-  零股、空資料與斷線重連。
-- 轉接模組本身用真的金鑰在模擬環境人工驗收，在規格裡標明，不要假裝已經自動測試過。
+- Keep Shioaji in a single adapter module that converts quotes into kanpan's own data structures as soon as they arrive; no other code imports `shioaji`.
+- Write specs and tests against the converted data and the screen state, and verify with fixed fake quotes. Cover at least simulated matches, suspended trading, limit-up and limit-down,
+  odd lots, empty data, and disconnect and reconnect.
+- Accept the adapter module itself manually, with real keys in the simulation environment. Mark this in the spec; do not pretend it has been tested automatically.
 
-## 要看哪份文件
+## Which document to read
 
-檔案都很長，先用標題搜尋，只讀需要的章節。
+The files are long. Search the headings first and read only the sections you need.
 
-| 要做的事 | 檔案 |
+| Task | File |
 |---|---|
-| 行程、連線、逾時的整體觀念 | `references/CONCEPTS.md` |
-| 開戶、金鑰、安裝、環境變數、登入、模擬與正式環境 | `references/PREPARE.md` |
-| 查商品、期貨近月、選擇權、權證 | `references/CONTRACTS.md` |
-| 商品資訊的完整欄位 | `references/CONTRACT_FIELDS.md` |
-| 訂閱即時報價、五檔、即時 K 棒、指數，以及 SSE | `references/STREAMING.md` |
-| 漲跌停、急拉急殺、爆量、試撮訊號 | `references/STREAMING_SIGNALS.md` |
-| 成分股、產業對大盤的貢獻 | `references/STREAMING_ENRICHED.md` |
-| 快照、歷史成交、K 棒、排行、處置股與注意股 | `references/MARKET_DATA.md` |
-| 永豐帳戶裡的自選股清單 | `references/WATCHLIST.md` |
-| HTTP 端點 | `references/HTTP_API.md` |
-| 錯誤代碼、連線與空資料問題 | `references/ERROR_CODES.md`、`references/TROUBLESHOOTING.md` |
+| Overall concepts of processes, connections and timeouts | `references/CONCEPTS.md` |
+| Opening an account, keys, installation, environment variables, login, simulation and production environments | `references/PREPARE.md` |
+| Looking up contracts, near-month futures, options, warrants | `references/CONTRACTS.md` |
+| Full contract info fields | `references/CONTRACT_FIELDS.md` |
+| Subscribing to live quotes, the order book, live K bars and indices, and SSE | `references/STREAMING.md` |
+| Signals for price limits, sudden rises and drops, volume surges and simulated matches | `references/STREAMING_SIGNALS.md` |
+| Index components and industry contribution to the market index | `references/STREAMING_ENRICHED.md` |
+| Snapshots, historical trades, K bars, rankings, disposition and attention stocks | `references/MARKET_DATA.md` |
+| Watchlists stored in the SinoPac account | `references/WATCHLIST.md` |
+| HTTP endpoints | `references/HTTP_API.md` |
+| Error codes, connection and empty-data problems | `references/ERROR_CODES.md`, `references/TROUBLESHOOTING.md` |
 
-## 更新
+## Updating
 
-官方每 14 天左右發版。更新時重新下載官方 repo，用同名檔案覆蓋 `references/`，
-再逐項核對本檔的限制與「容易出錯的地方」，最後改掉開頭的版本。`references/` 不要手動修改。
-原文出自 Sinotrade/Shioaji（commit `da93994`），官方 plugin 標示為 MIT 授權。
+The official project releases about every 14 days. To update, download the official repo again and overwrite `references/` with the files of the same name,
+then check this file's limits and "Common pitfalls" item by item, and finally change the version at the top. Do not edit `references/` by hand.
+The originals come from Sinotrade/Shioaji (commit `da93994`); the official plugin is marked as MIT licensed.

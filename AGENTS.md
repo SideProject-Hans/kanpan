@@ -1,12 +1,12 @@
-# 共用規則
+# Shared rules
 
-Claude Code 與 Codex 都會讀這份檔案。
+Both Claude Code and Codex read this file.
 
-- 使用繁體中文（zh-TW）溝通；程式碼識別字與技術名詞保留原文。
-- 你的角色與範圍以啟動時的指示為準，只做被指派的事。
-- SDD：系統行為以 `openspec/specs/` 為準。要改變行為，先在 `openspec/changes/` 改規格，再改程式。
-- TDD：先有依規格寫好、而且會失敗的測試，才寫實作。
-- 只有 PM 可以 commit。push、開 PR、合併都需要使用者同意。
-- 回報測試結果時附上實際輸出；沒跑就說沒跑。
-- 不要讀取或輸出 `.env` 與憑證檔的內容，需要確認時只檢查檔案是否存在。
-- 工作碰到行情或永豐 Shioaji API 時，先讀 `.claude/skills/shioaji/SKILL.md`，並遵守裡面的使用限制。
+- Communicate in Traditional Chinese (zh-TW); keep code identifiers and technical terms in their original form.
+- Your role and scope come from the instructions you were started with. Do only what you were assigned.
+- SDD: `openspec/specs/` is the source of truth for system behavior. To change behavior, change the spec in `openspec/changes/` first, then the code.
+- TDD: write the implementation only after there are tests that follow the spec and fail.
+- Only the PM may commit. Pushing, opening a PR and merging all need the user's consent.
+- When you report test results, include the actual output. If you did not run them, say so.
+- Do not read or print the contents of `.env` or credential files. When you need to confirm one, check only that the file exists.
+- When the work touches market data or the SinoPac Shioaji API, read `.claude/skills/shioaji/SKILL.md` first and follow the usage limits in it.
