@@ -107,13 +107,9 @@ When you rerun a gate, raise the round by one, for example `node .claude/skills/
    When real market data is needed, the keys are in `.env` at the repo root and the program reads them itself. Do not open that file, and do not let the keys appear in commands, on screen or in logs. Live quotes exist only during Taiwan market hours (weekdays 09:00 to 13:30); at other times, state which items have not been accepted yet.
 3. If anything fails, append the output to the end of `relay.log.md` under the heading `## PM: acceptance failed`, then rerun with the next round number: start from `test` for an error that can be tested automatically, so that a failing test is added first; start from `code` for a problem only in `[manual]` items; start from `plan` if the spec is wrong.
 4. Report to the user what was done, the actual test output, the result of each `[manual]` item, each gate's verdict and any unresolved items, and ask them to read the diff.
-5. **After the user agrees**, run `npm run spec:archive <slug>` in the worktree to merge the spec back into `openspec/specs/`, run `npm run spec:check` once more, then commit. Pushing, opening a PR and merging each need the user's consent.
+5. **After the user agrees**, run `npm run spec:archive <slug>` in the worktree to merge the spec back into `openspec/specs/`, run `npm run spec:check` once more, then commit. Pushing, opening a PR and merging each need the user's consent. If the user answers the report with 「上傳後合併回主線」, that is their agreement to all of it: archive, check and commit as above, do step 6, then follow the section of that name in `AGENTS.md`.
 6. Close only the tabs opened by this relay. Their handles are on the "Tab" line of each section in `relay.log.md`: `orca terminal close --terminal <handle> --tab`
 
 Always merge with `git merge --no-ff` and keep every commit: do not squash, rebase or amend, and do not delete the branch. `relay.log.md` contains local paths and is excluded by `.gitignore`; do not force-add it.
 
-Once the merge is done, remove the worktree without asking again. First confirm that all commits are in `main` (`git merge-base --is-ancestor feat/<slug> main`), then run the command below. It keeps the branch; do not add `--delete-branch`. If it is refused because there is uncommitted content, report that to the user; do not add `--force`:
-
-```
-orca worktree rm --worktree "path:<absolute path of the worktree>"
-```
+Once the merge is done, remove the worktree without asking again. First confirm that all commits are in `main` (`git merge-base --is-ancestor feat/<slug> main`), then remove it with the command in step 4 of 「上傳後合併回主線」 in `AGENTS.md`. If it is refused because there is uncommitted content, report that to the user; do not add `--force`.
